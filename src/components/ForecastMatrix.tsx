@@ -1,11 +1,13 @@
 'use client';
 
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
+import { Columns2, Lamp, MoonStar } from 'lucide-react';
 import type {
   CellEvaluation,
   HourlyLightCondition,
   LensProfile,
   LightPhase,
+  NightLightMode,
   SceneType,
 } from '@/types/forecast';
 import { evaluateLensForCondition, formatAperture } from '@/lib/lens-evaluator';
@@ -21,6 +23,11 @@ interface ForecastMatrixProps {
   conditions: HourlyLightCondition[];
   lenses: LensProfile[];
   scene: SceneType;
+  nightMode: NightLightMode;
+  onChangeNightMode: (mode: NightLightMode) => void;
+  hasMyLenses: boolean;
+  compareWithDefaults: boolean;
+  onToggleCompareWithDefaults: (value: boolean) => void;
   isLoading: boolean;
   onSelectCell: (cell: SelectedCellInfo) => void;
 }
@@ -90,10 +97,14 @@ export function ForecastMatrix({
   conditions,
   lenses,
   scene,
+  nightMode,
+  onChangeNightMode,
+  hasMyLenses,
+  compareWithDefaults,
+  onToggleCompareWithDefaults,
   isLoading,
   onSelectCell,
 }: ForecastMatrixProps) {
-  // 表示時間範囲: 05:00 〜 23:00 (1時間刻み)
   const visibleConditions = useMemo(
     () =>
       conditions.filter((c) => {
@@ -103,7 +114,6 @@ export function ForecastMatrix({
     [conditions]
   );
 
-  // セル評価マトリクスをメモ化
   const evaluationRows = useMemo(
     () =>
       lenses.map((lens) => ({
@@ -139,16 +149,77 @@ export function ForecastMatrix({
     );
   }
 
+  const firstDefaultRowIndex =
+    hasMyLenses && compareWithDefaults
+      ? evaluationRows.findIndex((row) => row.lens.isDefault)
+      : -1;
+
   return (
     <section
       className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs"
       aria-label="時間帯別レンズ適性マトリクス"
     >
-      <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2">
-        <h2 className="text-xs font-bold tracking-wide text-slate-700">
-          時間帯 × レンズ適性（05時〜23時）
-        </h2>
-        <span className="text-[11px] text-slate-400">セルをタップで推奨設定を表示</span>
+      {/* ヘッダーコントロールバー */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2">
+        <div className="flex items-center gap-2">
+          <h2 className="text-xs font-bold tracking-wide text-slate-700">
+            時間帯 × レンズ適性（05時〜23時）
+          </h2>
+          <span className="hidden text-[11px] text-slate-400 md:inline">
+            セルをタップで推奨設定を表示
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* P4: マイレンズ登録時の汎用F値比較トグル */}
+          {hasMyLenses ? (
+            <button
+              type="button"
+              onClick={() => onToggleCompareWithDefaults(!compareWithDefaults)}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                compareWithDefaults
+                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+              }`}
+              aria-pressed={compareWithDefaults}
+            >
+              <Columns2 className="h-3 w-3" />
+              <span>汎用F値と比較 {compareWithDefaults ? 'ON' : 'OFF'}</span>
+            </button>
+          ) : null}
+
+          {/* P3: 夜間環境前提の切替（街明かり / 暗所・月明かり） */}
+          <div
+            className="inline-flex items-center rounded-full bg-slate-100 p-0.5 text-[10px] font-semibold"
+            role="group"
+            aria-label="夜間の環境光前提"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeNightMode('urban')}
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 transition ${
+                nightMode === 'urban'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Lamp className="h-3 w-3 text-amber-500" />
+              <span>街明かり</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeNightMode('dark')}
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 transition ${
+                nightMode === 'dark'
+                  ? 'bg-slate-800 text-white shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <MoonStar className="h-3 w-3 text-indigo-300" />
+              <span>暗所・月光</span>
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="overflow-x-auto">
@@ -163,11 +234,12 @@ export function ForecastMatrix({
               </th>
               {visibleConditions.map((cond) => {
                 const hour = String(extractHour(cond.time)).padStart(2, '0');
+                const rainMm = cond.precipitation ?? 0;
                 return (
                   <th
                     key={cond.time}
                     scope="col"
-                    className={`relative min-w-[54px] px-1 pt-2 pb-1.5 align-bottom font-normal ${getPhaseColumnBg(
+                    className={`relative min-w-[56px] px-1 pt-2 pb-1.5 align-bottom font-normal ${getPhaseColumnBg(
                       cond.lightPhase
                     )}`}
                   >
@@ -183,8 +255,15 @@ export function ForecastMatrix({
                       </span>
                       <WeatherIcon weatherCode={cond.weatherCode} className="h-3.5 w-3.5" />
                       <span className="font-mono text-[10px] font-medium text-slate-500">
-                        EV{Math.round(cond.estimatedEV)}
+                        EV{cond.estimatedEV.toFixed(cond.estimatedEV < 10 ? 1 : 0)}
                       </span>
+                      {rainMm >= 0.1 ? (
+                        <span className="font-mono text-[9px] font-semibold text-sky-600">
+                          {rainMm.toFixed(1)}mm
+                        </span>
+                      ) : (
+                        <span className="h-[13px]" aria-hidden="true" />
+                      )}
                     </div>
                   </th>
                 );
@@ -193,55 +272,77 @@ export function ForecastMatrix({
           </thead>
 
           <tbody className="divide-y divide-slate-100">
-            {evaluationRows.map(({ lens, cells }) => (
-              <tr key={lens.id} className="hover:bg-slate-50/40">
-                <th
-                  scope="row"
-                  className="sticky left-0 z-10 border-r border-slate-200/90 bg-white px-3 py-2 text-left shadow-[2px_0_6px_-3px_rgba(15,23,42,0.12)]"
-                >
-                  <div className="flex flex-col">
-                    <span className="max-w-[96px] truncate text-xs font-bold text-slate-900 sm:max-w-[124px]">
-                      {lens.name}
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-400">
-                      {lens.focalLength}mm · {formatAperture(lens.minF)}
-                      {lens.hasIS ? ' · IS' : ''}
-                    </span>
-                  </div>
-                </th>
-
-                {cells.map(({ condition, evaluation }) => {
-                  const hour = String(extractHour(condition.time)).padStart(2, '0');
-                  return (
+            {evaluationRows.map(({ lens, cells }, rowIndex) => (
+              <Fragment key={lens.id}>
+                {rowIndex === firstDefaultRowIndex ? (
+                  <tr className="bg-slate-50/90">
                     <td
-                      key={condition.time}
-                      className={`p-1 ${getPhaseColumnBg(condition.lightPhase)}`}
+                      colSpan={visibleConditions.length + 1}
+                      className="px-3 py-1 text-left text-[10px] font-bold tracking-wide text-slate-500"
                     >
-                      <button
-                        type="button"
-                        onClick={() => onSelectCell({ lens, condition, evaluation })}
-                        className="group relative mx-auto flex h-10 w-10 items-center justify-center rounded-xl transition hover:bg-slate-900/5 focus-visible:outline-2 focus-visible:outline-emerald-600 active:scale-95"
-                        aria-label={`${lens.name} ${hour}時 判定${evaluation.rating} EV${condition.estimatedEV}`}
-                      >
-                        <RatingBadge evaluation={evaluation} />
-                        {evaluation.isRainWarning ? (
-                          <span
-                            className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-sky-500 ring-2 ring-white"
-                            title="雨・雪予報"
-                            aria-label="雨・雪予報"
-                          />
-                        ) : null}
-                      </button>
+                      比較用：汎用F値サンプル
                     </td>
-                  );
-                })}
-              </tr>
+                  </tr>
+                ) : null}
+
+                <tr className="hover:bg-slate-50/40">
+                  <th
+                    scope="row"
+                    className={`sticky left-0 z-10 border-r border-slate-200/90 px-3 py-2 text-left shadow-[2px_0_6px_-3px_rgba(15,23,42,0.12)] ${
+                      lens.isDefault && hasMyLenses ? 'bg-slate-50/95' : 'bg-white'
+                    }`}
+                  >
+                    <div className="flex flex-col">
+                      <div className="flex items-center gap-1">
+                        <span className="max-w-[92px] truncate text-xs font-bold text-slate-900 sm:max-w-[120px]">
+                          {lens.name}
+                        </span>
+                        {!lens.isDefault ? (
+                          <span className="shrink-0 rounded bg-emerald-100 px-1 py-0.2 text-[8px] font-bold text-emerald-700">
+                            MY
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {lens.focalLength}mm · {formatAperture(lens.minF)}
+                        {lens.hasIS ? ' · IS' : ''}
+                      </span>
+                    </div>
+                  </th>
+
+                  {cells.map(({ condition, evaluation }) => {
+                    const hour = String(extractHour(condition.time)).padStart(2, '0');
+                    return (
+                      <td
+                        key={condition.time}
+                        className={`p-1 ${getPhaseColumnBg(condition.lightPhase)}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectCell({ lens, condition, evaluation })}
+                          className="group relative mx-auto flex h-10 w-10 items-center justify-center rounded-xl transition hover:bg-slate-900/5 focus-visible:outline-2 focus-visible:outline-emerald-600 active:scale-95"
+                          aria-label={`${lens.name} ${hour}時 判定${evaluation.rating} EV${condition.estimatedEV}`}
+                        >
+                          <RatingBadge evaluation={evaluation} />
+                          {evaluation.isRainWarning ? (
+                            <span
+                              className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-sky-500 ring-2 ring-white"
+                              title="雨・雪予報"
+                              aria-label="雨・雪予報"
+                            />
+                          ) : null}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>
       </div>
 
-      {/* 凡例バー */}
+      {/* 凡例・夜間前提バー */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 text-[11px] text-slate-600">
         <span className="inline-flex items-center gap-1">
           <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-emerald-100 text-[10px] font-bold text-emerald-800">
@@ -256,7 +357,7 @@ export function ForecastMatrix({
           使える
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="inline-flex h-4 items-center justify-center rounded bg-orange-100 px-1 text-[9px] font-bold text-orange-800">
+          <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-orange-100 px-1 text-[9px] font-bold text-orange-800">
             ND
           </span>
           白飛び注意
@@ -271,19 +372,10 @@ export function ForecastMatrix({
           <span className="h-2 w-2 rounded-full bg-sky-500" />
           雨・雪
         </span>
-        <span className="ml-auto hidden items-center gap-2 text-[10px] text-slate-500 sm:inline-flex">
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-xs border border-amber-300 bg-amber-50" />
-            ゴールデン
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-xs border border-indigo-300 bg-indigo-50" />
-            ブルー
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-xs border border-slate-300 bg-slate-100" />
-            夜間
-          </span>
+        <span className="ml-auto text-[10px] text-slate-500">
+          {nightMode === 'urban'
+            ? '夜間前提: 街明かり基準 EV2.6–4.2（雲量・雨・月明かり補正）'
+            : '夜間前提: 暗所・月明かり基準 EV0.5–2.5（月高度・輝面比反映）'}
         </span>
       </div>
     </section>

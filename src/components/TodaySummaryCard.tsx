@@ -1,12 +1,15 @@
 'use client';
 
-import { CloudRain, Sparkles, SunMedium } from 'lucide-react';
-import type { SceneType, TodaySummary } from '@/types/forecast';
+import { Clock, CloudRain, Sparkles, Sunrise, Sunset } from 'lucide-react';
+import type { DaySunTimes, SceneType, TodaySummary } from '@/types/forecast';
 import { SCENE_PRESETS } from '@/lib/presets';
 import { formatAperture } from '@/lib/lens-evaluator';
+import { WeatherIcon } from '@/components/WeatherIcon';
 
 interface TodaySummaryCardProps {
   summary: TodaySummary;
+  sunTimes: DaySunTimes | null;
+  updatedAtLabel: string | null;
   scene: SceneType;
   dayLabel: string;
   isLoading: boolean;
@@ -14,6 +17,8 @@ interface TodaySummaryCardProps {
 
 export function TodaySummaryCard({
   summary,
+  sunTimes,
+  updatedAtLabel,
   scene,
   dayLabel,
   isLoading,
@@ -31,6 +36,7 @@ export function TodaySummaryCard({
           <div className="h-5 w-24 animate-pulse rounded-full bg-slate-100" />
         </div>
         <div className="mt-2.5 h-5 w-full animate-pulse rounded bg-slate-100" />
+        <div className="mt-2 h-4 w-48 animate-pulse rounded bg-slate-100" />
       </section>
     );
   }
@@ -53,9 +59,12 @@ export function TodaySummaryCard({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[11px] font-medium">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
-            <SunMedium className="h-3 w-3 text-amber-500" />
+            <WeatherIcon
+              weatherCode={summary.dominantWeatherCode}
+              className="h-3.5 w-3.5 shrink-0"
+            />
             <span>{summary.dominantWeatherLabel}</span>
             {summary.minEV !== null && summary.maxEV !== null ? (
               <span className="font-mono text-[10px] text-slate-500">
@@ -66,7 +75,11 @@ export function TodaySummaryCard({
           {summary.hasRain ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-sky-700">
               <CloudRain className="h-3 w-3" />
-              <span>雨あり</span>
+              <span>
+                {summary.maxPrecipitation >= 0.1
+                  ? `雨 最大${summary.maxPrecipitation.toFixed(1)}mm/h`
+                  : '雨あり'}
+              </span>
             </span>
           ) : null}
         </div>
@@ -87,6 +100,28 @@ export function TodaySummaryCard({
               {summary.recommendedLens.focalLength}mm / {formatAperture(summary.recommendedLens.minF)}
             </span>
           </div>
+        ) : null}
+      </div>
+
+      {/* 日の出・日の入り・予報更新時刻バー */}
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
+        {sunTimes?.sunrise ? (
+          <span className="inline-flex items-center gap-1 font-mono">
+            <Sunrise className="h-3.5 w-3.5 text-amber-500" />
+            <span>日の出 {sunTimes.sunrise}</span>
+          </span>
+        ) : null}
+        {sunTimes?.sunset ? (
+          <span className="inline-flex items-center gap-1 font-mono">
+            <Sunset className="h-3.5 w-3.5 text-orange-500" />
+            <span>日の入り {sunTimes.sunset}</span>
+          </span>
+        ) : null}
+        {updatedAtLabel ? (
+          <span className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-slate-400">
+            <Clock className="h-3 w-3" />
+            <span>予報更新 {updatedAtLabel}</span>
+          </span>
         ) : null}
       </div>
     </section>

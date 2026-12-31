@@ -7,6 +7,8 @@ import { DEFAULT_LENSES, STORAGE_KEY_MY_LENSES } from '@/lib/presets';
 export type LensInput = Omit<LensProfile, 'id' | 'isDefault'>;
 
 const LENS_STORAGE_EVENT = 'lens-forecast:my-lenses-changed';
+const COMPARE_STORAGE_KEY = 'lens_forecast_compare_defaults';
+const COMPARE_STORAGE_EVENT = 'lens-forecast:compare-defaults-changed';
 
 function isValidLens(item: unknown): item is LensProfile {
   if (!item || typeof item !== 'object') return false;
@@ -56,8 +58,30 @@ function getLensesSnapshot(): string | null {
   }
 }
 
-function getServerLensesSnapshot(): string | null {
+function getServerNullSnapshot(): string | null {
   return null;
+}
+
+function subscribeCompare(callback: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === COMPARE_STORAGE_KEY) {
+      callback();
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(COMPARE_STORAGE_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(COMPARE_STORAGE_EVENT, callback);
+  };
+}
+
+function getCompareSnapshot(): string | null {
+  try {
+    return window.localStorage.getItem(COMPARE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
 }
 
 function parseLenses(raw: string | null): LensProfile[] {
@@ -68,7 +92,7 @@ function parseLenses(raw: string | null): LensProfile[] {
       return parsed.filter(isValidLens);
     }
   } catch {
-    // 破損時は空配列
+    // ignore
   }
   return [];
 }
@@ -82,7 +106,7 @@ function writeLenses(next: LensProfile[]): void {
     }
     window.dispatchEvent(new Event(LENS_STORAGE_EVENT));
   } catch {
-    // storage 書き込み失敗時は無視
+    // ignore
   }
 }
 
@@ -90,10 +114,27 @@ export function useMyLenses() {
   const raw = useSyncExternalStore(
     subscribeLenses,
     getLensesSnapshot,
-    getServerLensesSnapshot
+    getServerNullSnapshot
+  );
+
+  const compareRaw = useSyncExternalStore(
+    subscribeCompare,
+    getCompareSnapshot,
+    getServerNullSnapshot
   );
 
   const myLenses = useMemo(() => parseLenses(raw), [raw]);
+  // デフォルト true: マイレンズを1本だけ登録しても汎用F値と比較できる (P4)
+  const compareWithDefaults = compareRaw !== 'false';
+
+  const setCompareWithDefaults = useCallback((value: boolean) => {
+    try {
+      window.localStorage.setItem(COMPARE_STORAGE_KEY, value ? 'true' : 'false');
+      window.dispatchEvent(new Event(COMPARE_STORAGE_EVENT));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const addLens = useCallback((input: LensInput) => {
     const current = parseLenses(getLensesSnapshot());
@@ -123,12 +164,22 @@ export function useMyLenses() {
   }, []);
 
   const isUsingDefaults = myLenses.length === 0;
-  const activeLenses = isUsingDefaults ? DEFAULT_LENSES : myLenses;
+  // サマリー集計の主対象レンズ（マイレンズがあればマイレンズ、なければ汎用F値）
+  const primaryLenses = isUsingDefaults ? DEFAULT_LENSES : myLenses;
+  // マトリクス表示用（マイレンズ登録済み＋比較ON時は下に汎用F値を併記）
+  const activeLenses = useMemo(() => {
+    if (isUsingDefaults) return DEFAULT_LENSES;
+    if (compareWithDefaults) return [...myLenses, ...DEFAULT_LENSES];
+    return myLenses;
+  }, [isUsingDefaults, compareWithDefaults, myLenses]);
 
   return {
     myLenses,
+    primaryLenses,
     activeLenses,
     isUsingDefaults,
+    compareWithDefaults,
+    setCompareWithDefaults,
     addLens,
     updateLens,
     deleteLens,

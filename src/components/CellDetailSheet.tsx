@@ -5,11 +5,13 @@ import {
   Cloud,
   CloudRain,
   Compass,
+  Droplets,
   Info,
+  MoonStar,
   Sun,
   X,
 } from 'lucide-react';
-import type { SceneType } from '@/types/forecast';
+import type { NightLightMode, SceneType } from '@/types/forecast';
 import type { SelectedCellInfo } from '@/components/ForecastMatrix';
 import { formatAperture } from '@/lib/lens-evaluator';
 import { getLightPhaseLabel } from '@/lib/sun-utils';
@@ -20,6 +22,7 @@ import { WeatherIcon } from '@/components/WeatherIcon';
 interface CellDetailSheetProps {
   selected: SelectedCellInfo | null;
   scene: SceneType;
+  nightMode: NightLightMode;
   locationName: string;
   onClose: () => void;
 }
@@ -59,6 +62,7 @@ function getRatingPill(selected: SelectedCellInfo) {
 export function CellDetailSheet({
   selected,
   scene,
+  nightMode,
   locationName,
   onClose,
 }: CellDetailSheetProps) {
@@ -78,6 +82,8 @@ export function CellDetailSheet({
   const phaseLabel = getLightPhaseLabel(condition.lightPhase);
   const ratingPill = getRatingPill(selected);
   const preset = SCENE_PRESETS[scene];
+  const precip = condition.precipitation ?? 0;
+  const precipProb = condition.precipitationProbability;
 
   return (
     <div
@@ -88,10 +94,9 @@ export function CellDetailSheet({
       onClick={onClose}
     >
       <div
-        className="animate-slide-up w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl"
+        className="animate-slide-up max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* モバイル用ドラッグハンドル */}
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-200 sm:hidden" />
 
         {/* 1. 対象日時・レンズ名・判定バッジ */}
@@ -204,6 +209,35 @@ export function CellDetailSheet({
               </div>
             </div>
           </div>
+
+          <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
+            <Droplets className="h-4 w-4 shrink-0 text-sky-500" />
+            <div>
+              <div className="text-[10px] text-slate-400">降水量 / 降水確率</div>
+              <div className="font-mono font-semibold text-slate-800">
+                {precip.toFixed(1)} mm/h
+                {typeof precipProb === 'number' ? ` · ${Math.round(precipProb)}%` : ''}
+              </div>
+            </div>
+          </div>
+
+          {condition.lightPhase === 'night' || condition.lightPhase === 'blue' ? (
+            <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
+              <MoonStar className="h-4 w-4 shrink-0 text-indigo-500" />
+              <div>
+                <div className="text-[10px] text-slate-400">
+                  {nightMode === 'urban' ? '街明かり前提 / 月' : '暗所前提 / 月'}
+                </div>
+                <div className="font-mono font-semibold text-slate-800">
+                  {condition.moonAltitude !== undefined && condition.moonAltitude > 0
+                    ? `月高度 ${condition.moonAltitude.toFixed(0)}° (${Math.round(
+                        (condition.moonFraction ?? 0) * 100
+                      )}%)`
+                    : '月没中'}
+                </div>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         {/* 4. ひとことアドバイス ＋ 雨天注意 */}

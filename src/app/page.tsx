@@ -1,12 +1,14 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Aperture, RefreshCw, X } from 'lucide-react';
-import type { SceneType } from '@/types/forecast';
+import type { LocationInfo, NightLightMode, SceneType } from '@/types/forecast';
 import { useLocation } from '@/hooks/useLocation';
 import { useMyLenses } from '@/hooks/useMyLenses';
 import { useForecast } from '@/hooks/useForecast';
+import { useUrlState } from '@/hooks/useUrlState';
 import { generateTodaySummary } from '@/lib/summary-generator';
+import { buildUrlSearch } from '@/lib/url-state';
 import { LocationHeader } from '@/components/LocationHeader';
 import { TodaySummaryCard } from '@/components/TodaySummaryCard';
 import { ForecastMatrix, type SelectedCellInfo } from '@/components/ForecastMatrix';
@@ -15,60 +17,173 @@ import { MyLensModal } from '@/components/MyLensModal';
 import { LocationSearchModal } from '@/components/LocationSearchModal';
 
 export default function HomePage() {
+  const { urlState, syncUrlState } = useUrlState();
+
   const {
-    location,
+    location: storedLocation,
     isLocating,
     geoError,
-    setLocation,
+    setLocation: setStoredLocation,
     requestCurrentLocation,
     clearGeoError,
   } = useLocation();
 
+  // P2: URL に lat/lon が指定されている場合は localStorage より優先
+  const activeLocation: LocationInfo = urlState.location ?? storedLocation;
+  const selectedScene: SceneType = urlState.scene ?? 'snap';
+  const nightMode: NightLightMode = urlState.nightMode ?? 'urban';
+
   const {
     myLenses,
+    primaryLenses,
     activeLenses,
     isUsingDefaults,
+    compareWithDefaults,
+    setCompareWithDefaults,
     addLens,
     updateLens,
     deleteLens,
     resetToDefaults,
   } = useMyLenses();
 
-  const { timezone, days, isLoading, error, reload } = useForecast(location);
+  const { timezone, updatedAtLabel, days, isLoading, error, reload } = useForecast(
+    activeLocation,
+    nightMode
+  );
 
-  const [selectedDayIndex, setSelectedDayIndex] = useState(0);
-  const [selectedScene, setSelectedScene] = useState<SceneType>('snap');
   const [selectedCell, setSelectedCell] = useState<SelectedCellInfo | null>(null);
   const [isLensModalOpen, setIsLensModalOpen] = useState(false);
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
 
-  const safeDayIndex = days.length > 0 ? Math.min(selectedDayIndex, days.length - 1) : 0;
-  const activeDay = days[safeDayIndex];
+  // P2: URL の date と取得済み3日分の日付を照合（リロード時も日付タブを復元）
+  const selectedDayIndex = useMemo(() => {
+    if (days.length === 0) return 0;
+    if (urlState.date) {
+      const idx = days.findIndex((d) => d.date === urlState.date);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  }, [days, urlState.date]);
+
+  const activeDay = days[selectedDayIndex];
+  const activeDateStr = activeDay?.date ?? urlState.date ?? null;
   const dayConditions = useMemo(() => activeDay?.conditions ?? [], [activeDay]);
 
+  // 状態が確定したら URL クエリへ静かに同期（履歴を汚さずに共有URL・リロード復元を実現）
+  useEffect(() => {
+    if (!activeDateStr) return;
+    syncUrlState({
+      location: activeLocation,
+      date: activeDateStr,
+      scene: selectedScene,
+      nightMode,
+    });
+  }, [activeLocation, activeDateStr, selectedScene, nightMode, syncUrlState]);
+
+  const handleSelectLocation = useCallback(
+    (nextLocation: LocationInfo) => {
+      setStoredLocation(nextLocation);
+      syncUrlState({
+        location: nextLocation,
+        date: days[0]?.date ?? null,
+        scene: selectedScene,
+        nightMode,
+      });
+    },
+    [setStoredLocation, syncUrlState, days, selectedScene, nightMode]
+  );
+
+  const handleRequestCurrentLocation = useCallback(() => {
+    // 現在地取得完了時に URL 側も切り替わるよう既存の location クエリをクリアして storedLocation を追従させる
+    requestCurrentLocation();
+    if (typeof window !== 'undefined' && urlState.location) {
+      const params = new URLSearchParams(window.location.search);
+      params.delete('lat');
+      params.delete('lon');
+      params.delete('name');
+      const qs = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+      window.dispatchEvent(new Event('popstate'));
+    }
+  }, [requestCurrentLocation, urlState.location]);
+
+  const handleSelectDay = useCallback(
+    (index: number) => {
+      const targetDate = days[index]?.date ?? null;
+      syncUrlState({
+        location: activeLocation,
+        date: targetDate,
+        scene: selectedScene,
+        nightMode,
+      });
+    },
+    [days, syncUrlState, activeLocation, selectedScene, nightMode]
+  );
+
+  const handleSelectScene = useCallback(
+    (scene: SceneType) => {
+      syncUrlState({
+        location: activeLocation,
+        date: activeDateStr,
+        scene,
+        nightMode,
+      });
+    },
+    [syncUrlState, activeLocation, activeDateStr, nightMode]
+  );
+
+  const handleChangeNightMode = useCallback(
+    (nextMode: NightLightMode) => {
+      syncUrlState({
+        location: activeLocation,
+        date: activeDateStr,
+        scene: selectedScene,
+        nightMode: nextMode,
+      });
+    },
+    [syncUrlState, activeLocation, activeDateStr, selectedScene]
+  );
+
+  const handleShareUrl = useCallback(async (): Promise<boolean> => {
+    if (typeof window === 'undefined') return false;
+    const shareSearch = buildUrlSearch({
+      location: activeLocation,
+      date: activeDateStr,
+      scene: selectedScene,
+      nightMode,
+    });
+    const shareUrl = `${window.location.origin}${window.location.pathname}${shareSearch}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [activeLocation, activeDateStr, selectedScene, nightMode]);
+
   const summary = useMemo(
-    () => generateTodaySummary(dayConditions, activeLenses, selectedScene),
-    [dayConditions, activeLenses, selectedScene]
+    () => generateTodaySummary(dayConditions, primaryLenses, selectedScene),
+    [dayConditions, primaryLenses, selectedScene]
   );
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
       <LocationHeader
-        location={location}
+        location={activeLocation}
         isLocating={isLocating}
         onOpenLocationSearch={() => setIsLocationModalOpen(true)}
-        onRequestCurrentLocation={requestCurrentLocation}
+        onRequestCurrentLocation={handleRequestCurrentLocation}
         onOpenMyLenses={() => setIsLensModalOpen(true)}
+        onShareUrl={handleShareUrl}
         myLensCount={myLenses.length}
         days={days}
-        selectedDayIndex={safeDayIndex}
-        onSelectDay={setSelectedDayIndex}
+        selectedDayIndex={selectedDayIndex}
+        onSelectDay={handleSelectDay}
         selectedScene={selectedScene}
-        onSelectScene={setSelectedScene}
+        onSelectScene={handleSelectScene}
       />
 
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-3.5 px-3 py-3.5 sm:px-4 sm:py-5">
-        {/* 位置情報エラーバナー */}
         {geoError ? (
           <div
             className="flex items-start justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
@@ -89,7 +204,6 @@ export default function HomePage() {
           </div>
         ) : null}
 
-        {/* API取得エラー表示 */}
         {error ? (
           <div
             className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-rose-200 bg-rose-50/70 p-6 text-center"
@@ -113,6 +227,8 @@ export default function HomePage() {
           <>
             <TodaySummaryCard
               summary={summary}
+              sunTimes={activeDay?.sunTimes ?? null}
+              updatedAtLabel={updatedAtLabel}
               scene={selectedScene}
               dayLabel={activeDay?.dayLabel ?? '今日'}
               isLoading={isLoading}
@@ -122,6 +238,11 @@ export default function HomePage() {
               conditions={dayConditions}
               lenses={activeLenses}
               scene={selectedScene}
+              nightMode={nightMode}
+              onChangeNightMode={handleChangeNightMode}
+              hasMyLenses={!isUsingDefaults}
+              compareWithDefaults={compareWithDefaults}
+              onToggleCompareWithDefaults={setCompareWithDefaults}
               isLoading={isLoading}
               onSelectCell={setSelectedCell}
             />
@@ -136,24 +257,26 @@ export default function HomePage() {
             <span>Lens Forecast（レンズ予報）</span>
           </div>
           <p className="text-[10px] text-slate-400">
-            Weather: Open-Meteo · Sun: SunCalc · TZ: {timezone}（推定EV値は目安です）
+            Weather: Open-Meteo (30分キャッシュ) · Sun/Moon: SunCalc · TZ: {timezone}
+            {updatedAtLabel ? ` · 更新 ${updatedAtLabel}` : ''}
           </p>
         </div>
       </footer>
 
-      {/* ボトムシート / 詳細モーダル */}
       <CellDetailSheet
         selected={selectedCell}
         scene={selectedScene}
-        locationName={location.name}
+        nightMode={nightMode}
+        locationName={activeLocation.name}
         onClose={() => setSelectedCell(null)}
       />
 
-      {/* マイレンズ設定モーダル */}
       <MyLensModal
         isOpen={isLensModalOpen}
         myLenses={myLenses}
         isUsingDefaults={isUsingDefaults}
+        compareWithDefaults={compareWithDefaults}
+        onToggleCompareWithDefaults={setCompareWithDefaults}
         onClose={() => setIsLensModalOpen(false)}
         onAdd={addLens}
         onUpdate={updateLens}
@@ -161,15 +284,11 @@ export default function HomePage() {
         onResetToDefaults={resetToDefaults}
       />
 
-      {/* 地名検索モーダル */}
       <LocationSearchModal
         isOpen={isLocationModalOpen}
-        currentLocation={location}
+        currentLocation={activeLocation}
         onClose={() => setIsLocationModalOpen(false)}
-        onSelectLocation={(loc) => {
-          setLocation(loc);
-          setSelectedDayIndex(0);
-        }}
+        onSelectLocation={handleSelectLocation}
       />
     </div>
   );
