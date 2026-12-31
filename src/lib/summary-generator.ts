@@ -45,6 +45,8 @@ export function generateTodaySummary(
       minEV: null,
       maxEV: null,
       hasRain: false,
+      maxPrecipitation: 0,
+      dominantWeatherCode: 0,
       dominantWeatherLabel: '--',
       rankings: [],
     };
@@ -53,23 +55,34 @@ export function generateTodaySummary(
   let minEV = Infinity;
   let maxEV = -Infinity;
   let hasRain = false;
-  const weatherCount = new Map<string, number>();
+  let maxPrecipitation = 0;
+  const weatherLabelCount = new Map<string, { count: number; code: number }>();
 
   for (const condition of targetConditions) {
     if (condition.estimatedEV < minEV) minEV = condition.estimatedEV;
     if (condition.estimatedEV > maxEV) maxEV = condition.estimatedEV;
     if (condition.isRainOrSnow) hasRain = true;
+    if ((condition.precipitation ?? 0) > maxPrecipitation) {
+      maxPrecipitation = condition.precipitation ?? 0;
+    }
 
     const label = getWeatherInfo(condition.weatherCode).label;
-    weatherCount.set(label, (weatherCount.get(label) ?? 0) + 1);
+    const prev = weatherLabelCount.get(label);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      weatherLabelCount.set(label, { count: 1, code: condition.weatherCode });
+    }
   }
 
   let dominantWeatherLabel = '晴れ';
+  let dominantWeatherCode = 0;
   let topCount = -1;
-  for (const [label, count] of weatherCount.entries()) {
-    if (count > topCount) {
-      topCount = count;
+  for (const [label, info] of weatherLabelCount.entries()) {
+    if (info.count > topCount) {
+      topCount = info.count;
       dominantWeatherLabel = label;
+      dominantWeatherCode = info.code;
     }
   }
 
@@ -126,6 +139,8 @@ export function generateTodaySummary(
     minEV,
     maxEV,
     hasRain,
+    maxPrecipitation: Math.round(maxPrecipitation * 10) / 10,
+    dominantWeatherCode,
     dominantWeatherLabel,
     rankings,
   };

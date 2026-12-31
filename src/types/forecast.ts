@@ -2,6 +2,8 @@ export type SceneType = 'snap' | 'portrait' | 'landscape' | 'action' | 'night';
 
 export type LightPhase = 'day' | 'golden' | 'blue' | 'night';
 
+export type NightLightMode = 'urban' | 'dark';
+
 export type Rating = 'optimal' | 'usable' | 'tough';
 
 export type ReasonCode =
@@ -32,13 +34,24 @@ export interface HourlyWeatherRaw {
   weatherCode: number; // WMO Weather interpretation code
   cloudCover: number; // 0 - 100 (%)
   shortwaveRadiation: number; // W/m²
+  precipitation?: number; // mm/h
+  precipitationProbability?: number; // 0 - 100 (%)
 }
 
 export interface HourlyLightCondition extends HourlyWeatherRaw {
-  sunAltitude: number; // 太陽高度 (度)
+  sunAltitude: number; // 太陽高度 (度, -90 〜 90)
   estimatedEV: number; // 算出EV100値 (小数第1位丸め)
   lightPhase: LightPhase;
-  isRainOrSnow: boolean; // weatherCode >= 51
+  isRainOrSnow: boolean; // weatherCode >= 51 || precipitation > 0
+  moonAltitude?: number; // 月高度 (度, -90 〜 90)
+  moonFraction?: number; // 月の輝面比 (0.0 〜 1.0)
+}
+
+export interface DaySunTimes {
+  sunrise: string | null; // "HH:MM"
+  sunset: string | null; // "HH:MM"
+  goldenMorningEnd: string | null; // "HH:MM"
+  goldenEveningStart: string | null; // "HH:MM"
 }
 
 export interface SuggestedSettings {
@@ -59,6 +72,7 @@ export interface CellEvaluation {
 export interface ForecastApiResponse {
   timezone: string;
   utcOffsetSeconds: number;
+  fetchedAt?: string;
   hourly: HourlyWeatherRaw[];
 }
 
@@ -68,6 +82,8 @@ export interface GeocodeResult {
   country: string;
   latitude: number;
   longitude: number;
+  population?: number;
+  featureCode?: string;
 }
 
 export interface GeocodeApiResponse {
@@ -100,6 +116,8 @@ export interface TodaySummary {
   minEV: number | null;
   maxEV: number | null;
   hasRain: boolean;
+  maxPrecipitation: number;
+  dominantWeatherCode: number;
   dominantWeatherLabel: string;
   rankings: LensScoreSummary[];
 }
