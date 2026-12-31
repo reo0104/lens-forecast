@@ -139,4 +139,36 @@ describe('GET /api/geocode', () => {
     const body = await res.json();
     expect(body).toEqual({ results: [] });
   });
+
+  it('日本語2文字地名で初回0件の場合に行政区分接尾辞でフォールバック検索すること', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const name = new URL(String(input)).searchParams.get('name');
+      if (name === '京都市') {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                name: '京都市',
+                admin1: '京都府',
+                country: '日本',
+                latitude: 35.02107,
+                longitude: 135.75385,
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const req = new NextRequest('http://localhost:3000/api/geocode?q=%E4%BA%AC%E9%83%BD');
+    const res = await getGeocode(req);
+    expect(res.status).toBe(200);
+
+    const body = await res.json();
+    expect(body.results).toHaveLength(1);
+    expect(body.results[0].name).toBe('京都市');
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
 });
