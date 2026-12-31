@@ -9,6 +9,8 @@ interface OpenMeteoForecastPayload {
     weather_code?: number[];
     cloud_cover?: number[];
     shortwave_radiation?: number[];
+    precipitation?: number[];
+    precipitation_probability?: number[];
   };
 }
 
@@ -36,7 +38,10 @@ export async function GET(request: NextRequest) {
   const upstreamUrl = new URL('https://api.open-meteo.com/v1/forecast');
   upstreamUrl.searchParams.set('latitude', String(lat));
   upstreamUrl.searchParams.set('longitude', String(lon));
-  upstreamUrl.searchParams.set('hourly', 'weather_code,cloud_cover,shortwave_radiation');
+  upstreamUrl.searchParams.set(
+    'hourly',
+    'weather_code,cloud_cover,shortwave_radiation,precipitation,precipitation_probability'
+  );
   upstreamUrl.searchParams.set('timezone', 'auto');
   upstreamUrl.searchParams.set('forecast_days', '3');
 
@@ -57,6 +62,8 @@ export async function GET(request: NextRequest) {
     const weatherCodes = data.hourly?.weather_code;
     const cloudCovers = data.hourly?.cloud_cover;
     const radiations = data.hourly?.shortwave_radiation;
+    const precipitations = data.hourly?.precipitation;
+    const precipProbs = data.hourly?.precipitation_probability;
 
     if (
       !Array.isArray(times) ||
@@ -84,12 +91,17 @@ export async function GET(request: NextRequest) {
         weatherCode: Number(weatherCodes[i] ?? 0),
         cloudCover: Number(cloudCovers[i] ?? 0),
         shortwaveRadiation: Number(radiations[i] ?? 0),
+        precipitation: Array.isArray(precipitations) ? Number(precipitations[i] ?? 0) : 0,
+        precipitationProbability: Array.isArray(precipProbs)
+          ? Number(precipProbs[i] ?? 0)
+          : undefined,
       };
     }
 
     const payload: ForecastApiResponse = {
       timezone: data.timezone ?? 'UTC',
       utcOffsetSeconds: Number(data.utc_offset_seconds ?? 0),
+      fetchedAt: new Date().toISOString(),
       hourly,
     };
 
