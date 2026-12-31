@@ -13,10 +13,11 @@ interface LocationSearchModalProps {
 
 const POPULAR_LOCATIONS: LocationInfo[] = [
   { name: '東京駅', latitude: 35.6812, longitude: 139.7671 },
-  { name: '京都', latitude: 35.0116, longitude: 135.7681 },
-  { name: '札幌', latitude: 43.0618, longitude: 141.3545 },
-  { name: '横浜みなとみらい', latitude: 35.4576, longitude: 139.6326 },
-  { name: '那覇', latitude: 26.2124, longitude: 127.6809 },
+  { name: '福岡市（福岡県）', latitude: 33.5902, longitude: 130.4017 },
+  { name: '京都市（京都府）', latitude: 35.0116, longitude: 135.7681 },
+  { name: '大阪市（大阪府）', latitude: 34.6937, longitude: 135.5023 },
+  { name: '札幌市（北海道）', latitude: 43.0618, longitude: 141.3545 },
+  { name: '那覇市（沖縄県）', latitude: 26.2124, longitude: 127.6809 },
 ];
 
 export function LocationSearchModal({
@@ -128,7 +129,7 @@ export function LocationSearchModal({
               autoFocus
               value={query}
               onChange={(e) => handleQueryChange(e.target.value)}
-              placeholder="都市名・地名を入力（例: 鎌倉、京都、Osaka）"
+              placeholder="都市名・地名を入力（例: 福岡、鎌倉、京都）"
               className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pr-10 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
             />
             {isSearching ? (
@@ -142,11 +143,10 @@ export function LocationSearchModal({
             </p>
           ) : null}
 
-          {/* 検索結果 */}
           {results.length > 0 ? (
             <div>
               <h3 className="mb-2 text-[11px] font-bold tracking-wide text-slate-500">
-                検索結果
+                検索結果（主要都市優先）
               </h3>
               <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
                 {results.map((item, idx) => (
@@ -184,7 +184,6 @@ export function LocationSearchModal({
             </p>
           ) : null}
 
-          {/* クイック選択 */}
           <div>
             <h3 className="mb-2 text-[11px] font-bold tracking-wide text-slate-500">
               主要スポットから選ぶ

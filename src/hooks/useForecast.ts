@@ -2,17 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  DaySunTimes,
   ForecastApiResponse,
   HourlyLightCondition,
   LocationInfo,
+  NightLightMode,
 } from '@/types/forecast';
 import { enrichHourlyWeather } from '@/lib/ev-calculator';
+import { formatTimeInOffset, getDaySunTimes } from '@/lib/sun-utils';
 
 export interface DayForecast {
   date: string; // "YYYY-MM-DD"
   dayLabel: string; // "今日" | "明日" | "明後日"
   shortDateLabel: string; // 例: "12/31(木)"
   conditions: HourlyLightCondition[];
+  sunTimes: DaySunTimes;
 }
 
 const WEEKDAY_JA = ['日', '月', '火', '水', '木', '金', '土'] as const;
@@ -27,7 +31,7 @@ function formatShortDate(dateStr: string): string {
   return `${month}/${day}(${weekday})`;
 }
 
-export function useForecast(location: LocationInfo) {
+export function useForecast(location: LocationInfo, nightMode: NightLightMode = 'urban') {
   const [rawResponse, setRawResponse] = useState<ForecastApiResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +95,7 @@ export function useForecast(location: LocationInfo) {
   const days = useMemo<DayForecast[]>(() => {
     if (!rawResponse) return [];
 
+    const offset = rawResponse.utcOffsetSeconds;
     const grouped = new Map<string, HourlyLightCondition[]>();
     for (const item of rawResponse.hourly) {
       const dateKey = item.time.slice(0, 10);
@@ -98,7 +103,8 @@ export function useForecast(location: LocationInfo) {
         item,
         latitude,
         longitude,
-        rawResponse.utcOffsetSeconds
+        offset,
+        nightMode
       );
       const bucket = grouped.get(dateKey);
       if (bucket) {
@@ -114,11 +120,19 @@ export function useForecast(location: LocationInfo) {
       dayLabel: DAY_LABELS[idx] ?? date,
       shortDateLabel: formatShortDate(date),
       conditions: grouped.get(date) ?? [],
+      sunTimes: getDaySunTimes(date, latitude, longitude, offset),
     }));
-  }, [rawResponse, latitude, longitude]);
+  }, [rawResponse, latitude, longitude, nightMode]);
+
+  const updatedAtLabel = useMemo(() => {
+    if (!rawResponse?.fetchedAt) return null;
+    const dt = new Date(rawResponse.fetchedAt);
+    return formatTimeInOffset(dt, rawResponse.utcOffsetSeconds);
+  }, [rawResponse]);
 
   return {
     timezone: rawResponse?.timezone ?? 'Asia/Tokyo',
+    updatedAtLabel,
     days,
     isLoading,
     error,
